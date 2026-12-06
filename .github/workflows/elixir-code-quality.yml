@@ -40,6 +40,8 @@ env:
 jobs:
   code_quality:
     runs-on: ubuntu-latest
+    # Without a cap, a hung step holds the runner for GitHub's 6 hour default.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -76,15 +78,17 @@ jobs:
           path: deps
           key: ${{ runner.os }}-${{ steps.mise.outputs.otp-version }}-${{ steps.mise.outputs.elixir-version }}-mix-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
 
+      # Restored and saved separately so the PLT is kept even if dialyzer
+      # fails later. On a mix.lock change, the PLT of an older lock file is
+      # restored and only updated.
       - name: Retrieve PLT Cache
         if: inputs.run-dialyzer == true
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         id: plt-cache
         with:
-          key: |
-            ${{ runner.os }}-${{ steps.mise.outputs.elixir-version }}-${{ steps.mise.outputs.otp-version }}-plts
+          key: ${{ runner.os }}-${{ steps.mise.outputs.elixir-version }}-${{ steps.mise.outputs.otp-version }}-plts-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
           restore-keys: |
-            ${{ runner.os }}-${{ steps.mise.outputs.elixir-version }}-${{ steps.mise.outputs.otp-version }}-plts
+            ${{ runner.os }}-${{ steps.mise.outputs.elixir-version }}-${{ steps.mise.outputs.otp-version }}-plts-
           path: |
             priv/plts
 
@@ -113,13 +117,22 @@ jobs:
         shell: bash -l {0}
         run: mise x elixir erlang rebar -- mix coveralls.github --include integration --timeout ${{ inputs.mix-test-timeout }}
 
-      # Create PLTs if no cache was found
+      # Create or update PLTs if there was no exact cache hit
       - name: Create PLTs
         if: "inputs.run-dialyzer == true && steps.plt-cache.outputs.cache-hit != 'true'"
+        timeout-minutes: 20
         shell: bash -l {0}
         run: |
           mkdir -p priv/plts
           mise x elixir erlang rebar -- mix dialyzer --plt
+
+      - name: Save PLT Cache
+        if: "inputs.run-dialyzer == true && steps.plt-cache.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.plt-cache.outputs.cache-primary-key }}
+          path: |
+            priv/plts
 
       - name: Run dialyzer
         if: inputs.run-dialyzer == true
