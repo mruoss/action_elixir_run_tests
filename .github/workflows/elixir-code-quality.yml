@@ -117,11 +117,6 @@ jobs:
         shell: bash -l {0}
         run: mise x elixir erlang rebar -- mix coveralls.github --include integration --timeout ${{ inputs.mix-test-timeout }}
 
-      # Free the memory the cluster holds before building PLTs.
-      - name: Delete Kubernetes Cluster
-        if: inputs.with-kubernetes == true
-        run: mise x kind -- kind delete cluster
-
       # Create or update PLTs if there was no exact cache hit
       - name: Create PLTs
         if: "inputs.run-dialyzer == true && steps.plt-cache.outputs.cache-hit != 'true'"
